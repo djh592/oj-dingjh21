@@ -1,6 +1,17 @@
+mod cli;
+mod config;
+mod error;
+mod handlers;
+mod models;
+mod services;
+mod utils;
+
 use actix_web::{get, middleware::Logger, post, web, App, HttpServer, Responder};
+use clap::Parser;
+use config::Config;
 use env_logger;
 use log;
+use serde_json;
 
 #[get("/hello/{name}")]
 async fn greet(name: web::Path<String>) -> impl Responder {
@@ -21,15 +32,22 @@ async fn exit() -> impl Responder {
 async fn main() -> std::io::Result<()> {
     env_logger::init_from_env(env_logger::Env::new().default_filter_or("info"));
 
-    HttpServer::new(|| {
+    let cli = cli::Cli::parse();
+    let config_str = std::fs::read_to_string(cli.config).unwrap();
+    let config: Config = serde_json::from_str(&config_str).unwrap();
+    let bind_address = config.server.bind_address();
+
+    HttpServer::new(move || {
         App::new()
             .wrap(Logger::default())
+            .app_data(web::Data::new(config.clone()))
+            .configure(handlers::init)
             .route("/hello", web::get().to(|| async { "Hello World!" }))
             .service(greet)
             // DO NOT REMOVE: used in automatic testing
             .service(exit)
     })
-    .bind(("127.0.0.1", 12345))?
+    .bind(bind_address)?
     .run()
     .await
 }
