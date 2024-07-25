@@ -6,8 +6,43 @@ use wait_timeout::ChildExt;
 
 use crate::config::{Case, Config, LanguageConfig, Problem};
 use crate::error::OJError;
-use crate::models::job::{JobResult, PostJob};
+use crate::models::job::{Job, JobResult, PostJob, JOB_LIST, NEXT_JOB_ID};
 use crate::utils::{compare_outputs_standard, compare_outputs_strict};
+
+pub fn get_next_job_id() -> Result<u32, OJError> {
+    let mut next_id = NEXT_JOB_ID
+        .lock()
+        .map_err(|_| OJError::Internal("Failed to lock next job id.".to_string()))?;
+    let id = *next_id;
+    *next_id += 1;
+    Ok(id)
+}
+
+pub fn add_new_job(job: &Job) -> Result<(), OJError> {
+    let mut lock = JOB_LIST
+        .lock()
+        .map_err(|_| OJError::Internal("Failed to lock job list.".to_string()))?;
+    lock.push(job.clone());
+    Ok(())
+}
+
+pub fn get_job_by_id(id: u32) -> Result<Job, OJError> {
+    let lock = JOB_LIST
+        .lock()
+        .map_err(|_| OJError::Internal("Failed to lock job list.".to_string()))?;
+    let job = lock
+        .iter()
+        .find(|job| job.id == id)
+        .ok_or(OJError::NotFound(format!("Job not found: {}", id)))?;
+    Ok(job.clone())
+}
+
+pub fn get_all_jobs() -> Result<Vec<Job>, OJError> {
+    let lock = JOB_LIST
+        .lock()
+        .map_err(|_| OJError::Internal("Failed to lock job list.".to_string()))?;
+    Ok(lock.clone())
+}
 
 pub fn get_language_config<'a>(
     config: &'a Config,

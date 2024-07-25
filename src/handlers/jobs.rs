@@ -1,9 +1,10 @@
 use actix_web::{delete, get, post, put, web, HttpResponse, Responder, ResponseError};
+use tokio::task;
 
 use crate::config::Config;
 use crate::error::OJError;
-use crate::models::job::{Job, JobResult, JobState, PostJob, QueryParams, JOB_LIST, NEXT_JOB_ID};
-use crate::services::user_service;
+use crate::models::job::{Job, JobResult, JobState, PostJob, QueryParams, JOB_LIST};
+use crate::services::{job_service, user_service};
 
 pub fn init(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -18,45 +19,35 @@ pub fn init(cfg: &mut web::ServiceConfig) {
 
 #[post("")]
 async fn post_job(post_job: web::Json<PostJob>, config: web::Data<Config>) -> impl Responder {
-    let mut job = Job::new(&post_job);
-    match job.judge(&config) {
-        Ok(_) => (),
-        Err(err) => return err.error_response(),
-    };
-
-    let mut lock = match JOB_LIST.lock() {
-        Ok(lock) => lock,
-        Err(err) => {
-            return OJError::Internal(format!("Failed to lock job list: {}", err)).error_response()
+    match task::spawn_blocking(move || {
+        let mut job = Job::new(&post_job);
+        if let Err(oj_error) = job.judge(&config) {
+            return Err(oj_error);
         }
-    };
 
-    let mut next_id = match NEXT_JOB_ID.lock() {
-        Ok(lock) => lock,
+        let next_id = job_service::get_next_job_id()?;
+        job.id = next_id;
+
+        job_service::add_new_job(&job)?;
+
+        Ok(job)
+    })
+    .await
+    {
+        Ok(Ok(job)) => HttpResponse::Ok().json(job),
+        Ok(Err(oj_error)) => oj_error.error_response(),
         Err(err) => {
-            return OJError::Internal(format!("Failed to lock next job id: {}", err))
-                .error_response()
+            OJError::Internal(format!("Failed to spawn blocking task: {}", err)).error_response()
         }
-    };
-
-    job.id = *next_id;
-    *next_id += 1;
-    lock.push(job.clone());
-    drop(lock);
-
-    HttpResponse::Ok().json(job)
+    }
 }
 
 #[get("")]
 async fn get_jobs(query: web::Query<QueryParams>) -> impl Responder {
-    let lock = match JOB_LIST.lock() {
-        Ok(lock) => lock,
-        Err(err) => {
-            return OJError::Internal(format!("Failed to lock job list: {}", err)).error_response()
-        }
+    let mut job_list = match job_service::get_all_jobs() {
+        Ok(job_list) => job_list,
+        Err(err) => return err.error_response(),
     };
-    let mut job_list = lock.clone();
-    drop(lock);
 
     // 筛选 user_id
     if let Some(user_id) = query.user_id {
@@ -178,21 +169,10 @@ async fn get_jobs(query: web::Query<QueryParams>) -> impl Responder {
 async fn get_job_by_id(job_id: web::Path<u32>) -> impl Responder {
     let job_id = job_id.into_inner();
 
-    let lock = match JOB_LIST.lock() {
-        Ok(lock) => lock,
-        Err(err) => {
-            return OJError::Internal(format!("Failed to lock job list: {}", err)).error_response()
-        }
+    let job = match job_service::get_job_by_id(job_id) {
+        Ok(job) => job,
+        Err(err) => return err.error_response(),
     };
-
-    let result = lock.iter().find(|job| job.id == job_id);
-
-    let job = match result {
-        Some(job) => job.clone(),
-        None => return OJError::NotFound(format!("Job {} not found.", job_id)).error_response(),
-    };
-
-    drop(lock);
 
     HttpResponse::Ok().json(job)
 }
@@ -201,33 +181,45 @@ async fn get_job_by_id(job_id: web::Path<u32>) -> impl Responder {
 async fn put_job_by_id(job_id: web::Path<u32>, config: web::Data<Config>) -> impl Responder {
     let job_id = job_id.into_inner();
 
-    let mut lock = match JOB_LIST.lock() {
-        Ok(lock) => lock,
-        Err(err) => {
-            return OJError::Internal(format!("Failed to lock job list: {}", err)).error_response()
-        }
-    };
-
-    let result = lock.iter_mut().find(|job| job.id == job_id);
-
-    let job = match result {
-        Some(job) => {
-            if job.state == JobState::Finished {
-                job
-            } else {
-                return OJError::InvalidState(format!("Job {} not finished.", job_id))
-                    .error_response();
+    match tokio::task::spawn_blocking(move || {
+        let mut lock = match JOB_LIST.lock() {
+            Ok(lock) => lock,
+            Err(err) => {
+                return Err(OJError::Internal(format!(
+                    "Failed to lock job list: {}",
+                    err
+                )))
             }
+        };
+
+        let result = lock.iter_mut().find(|job| job.id == job_id);
+
+        let job = match result {
+            Some(job) => {
+                if job.state == JobState::Finished {
+                    job
+                } else {
+                    return Err(OJError::InvalidState(format!(
+                        "Job {} not finished.",
+                        job_id
+                    )));
+                }
+            }
+            None => return Err(OJError::NotFound(format!("Job {} not found.", job_id))),
+        };
+
+        job.judge(&config)?;
+
+        Ok(job.clone())
+    })
+    .await
+    {
+        Ok(Ok(job)) => HttpResponse::Ok().json(job),
+        Ok(Err(oj_error)) => oj_error.error_response(),
+        Err(err) => {
+            OJError::Internal(format!("Failed to spawn blocking task: {}", err)).error_response()
         }
-        None => return OJError::NotFound(format!("Job {} not found.", job_id)).error_response(),
-    };
-
-    match job.judge(&config) {
-        Ok(_) => (),
-        Err(err) => return err.error_response(),
     }
-
-    HttpResponse::Ok().json(job.clone())
 }
 
 #[delete("/{job_id}")]
