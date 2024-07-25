@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
 
-use crate::config::{self, Problem};
+use crate::config::{self, Problem, ProblemType};
 use crate::error::OJError;
+use crate::models::job::JobResult;
 use crate::models::{
     contest::{
         Contest, ContestRank, ContestStat, PostContest, ScoringRule, TieBreaker, CONTEST_LIST,
@@ -12,6 +13,9 @@ use crate::models::{
 };
 use crate::services::user_service;
 
+use super::job_service::get_all_jobs;
+
+// 更新下一个比赛 id 并及时关锁
 pub fn get_next_contest_id() -> Result<u32, OJError> {
     let mut lock = match NEXT_CONTEST_ID.lock() {
         Ok(lock) => lock,
@@ -28,6 +32,7 @@ pub fn get_next_contest_id() -> Result<u32, OJError> {
     Ok(new_id)
 }
 
+// 获取比赛统计信息
 pub fn get_contest_stat(contest_id: u32) -> Result<ContestStat, OJError> {
     let lock = match CONTEST_STAT_LIST.lock() {
         Ok(lock) => lock,
@@ -49,6 +54,7 @@ pub fn get_contest_stat(contest_id: u32) -> Result<ContestStat, OJError> {
     Ok(contest_stat.clone())
 }
 
+// 添加提交到比赛统计信息
 pub fn add_submission_to_contest_stat(
     contest_id: u32,
     user_id: u32,
@@ -76,6 +82,7 @@ pub fn add_submission_to_contest_stat(
     Ok(())
 }
 
+// 刷新比赛统计信息
 pub fn refersh_contest_stat(contest_id: u32) -> Result<(), OJError> {
     let mut lock = match CONTEST_STAT_LIST.lock() {
         Ok(lock) => lock,
@@ -99,6 +106,7 @@ pub fn refersh_contest_stat(contest_id: u32) -> Result<(), OJError> {
     Ok(())
 }
 
+// 添加新的比赛统计信息
 pub fn add_new_contest_stat(contest_id: u32) -> Result<(), OJError> {
     let mut lock = match CONTEST_STAT_LIST.lock() {
         Ok(lock) => lock,
@@ -115,6 +123,7 @@ pub fn add_new_contest_stat(contest_id: u32) -> Result<(), OJError> {
     Ok(())
 }
 
+// 提交比赛
 pub fn post_contest(
     post_contest: &PostContest,
     problem_list: &Vec<Problem>,
@@ -193,6 +202,7 @@ pub fn post_contest(
     }
 }
 
+// 获取所有比赛
 pub fn get_contests() -> Result<Vec<Contest>, OJError> {
     let lock = match CONTEST_LIST.lock() {
         Ok(lock) => lock,
@@ -210,6 +220,7 @@ pub fn get_contests() -> Result<Vec<Contest>, OJError> {
     Ok(contest_list)
 }
 
+// 获取比赛
 pub fn get_contest_by_id(id: u32) -> Result<Contest, OJError> {
     let lock = match CONTEST_LIST.lock() {
         Ok(lock) => lock,
@@ -228,6 +239,7 @@ pub fn get_contest_by_id(id: u32) -> Result<Contest, OJError> {
     Ok(contest.clone())
 }
 
+// 删除比赛
 fn get_latest_job(
     job_list: &Vec<Job>,
     contest_id: u32,
@@ -244,6 +256,7 @@ fn get_latest_job(
         .max_by(|a, b| a.created_time.partial_cmp(&b.created_time).unwrap())
 }
 
+// 获取最高分的提交
 fn get_heighest_job(
     job_list: &Vec<Job>,
     contest_id: u32,
@@ -260,20 +273,23 @@ fn get_heighest_job(
         .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap())
 }
 
-fn get_scoring_jobs<'a>(
-    job_list: &'a Vec<Job>,
+// 获取评分提交
+fn get_scoring_jobs(
+    job_list: &Vec<Job>,
     contest_id: u32,
-    user_id_list: &'a Vec<u32>,
-    problem_id_list: &'a Vec<u32>,
+    user_id_list: &Vec<u32>,
+    problem_list: &Vec<Problem>,
     scoring_rule: ScoringRule,
-) -> Vec<&'a Job> {
+) -> Vec<Job> {
+    let problem_id_list: Vec<u32> = problem_list.iter().map(|p| p.id).collect();
+
     let mut scoring_job_list = Vec::new();
     match scoring_rule {
         ScoringRule::Latest => {
             for user_id in user_id_list.iter() {
                 for problem_id in problem_id_list.iter() {
                     if let Some(job) = get_latest_job(job_list, contest_id, *user_id, *problem_id) {
-                        scoring_job_list.push(job);
+                        scoring_job_list.push(job.clone());
                     }
                 }
             }
@@ -283,24 +299,18 @@ fn get_scoring_jobs<'a>(
                 for problem_id in problem_id_list.iter() {
                     if let Some(job) = get_heighest_job(job_list, contest_id, *user_id, *problem_id)
                     {
-                        scoring_job_list.push(job);
+                        scoring_job_list.push(job.clone());
                     }
                 }
             }
         }
     }
+    
     scoring_job_list
 }
 
-fn get_user_tot_score(job_list: &Vec<&Job>, user_id: u32) -> f64 {
-    job_list
-        .iter()
-        .filter(|j| j.submission.user_id == user_id)
-        .map(|j| j.score)
-        .sum()
-}
-
-fn get_user_latest_submission_time(job_list: &Vec<&Job>, user_id: u32) -> Option<String> {
+// 获取用户最新提交时间
+fn get_user_latest_submission_time(job_list: &Vec<Job>, user_id: u32) -> Option<String> {
     job_list
         .iter()
         .filter(|j| j.submission.user_id == user_id)
@@ -317,7 +327,34 @@ fn get_user_tot_submission_count(contest_stat: &ContestStat, user_id: u32) -> u3
         .sum()
 }
 
-fn get_user_scores(job_list: &Vec<&Job>, user_id: u32, problem_ids: &Vec<u32>) -> Vec<f64> {
+// 获取最快时间
+fn get_min_times(contest_id: u32, problem: &Problem) -> Vec<u64> {
+    let mut min_times = Vec::new();
+    let job_list = get_all_jobs().unwrap();
+    let accept_jobs: Vec<_> = job_list
+        .iter()
+        .filter(|j| j.submission.contest_id == contest_id && j.result == JobResult::Accepted)
+        .collect();
+
+    for (idx, case) in problem.cases.iter().enumerate() {
+        let min_time = accept_jobs
+            .iter()
+            .filter(|j| j.submission.problem_id == problem.id)
+            .map(|j| j.cases[idx + 1].time)
+            .min()
+            .unwrap_or(case.time_limit);
+        min_times.push(min_time);
+    }
+
+    min_times
+}
+
+// 获取用户分数
+fn get_user_scores(
+    job_list: &Vec<Job>,
+    user_id: u32,
+    problems: &Vec<Problem>,
+) -> Result<Vec<f64>, OJError> {
     let mut user_jobs = Vec::new();
     for job in job_list.iter() {
         if job.submission.user_id == user_id {
@@ -325,19 +362,31 @@ fn get_user_scores(job_list: &Vec<&Job>, user_id: u32, problem_ids: &Vec<u32>) -
         }
     }
     let mut scores = Vec::new();
-    for problem_id in problem_ids.iter() {
+
+    for problem in problems.iter() {
         if let Some(job) = user_jobs
             .iter()
-            .find(|j| j.submission.problem_id == *problem_id)
+            .find(|j| j.submission.problem_id == problem.id)
         {
-            scores.push(job.score);
+            let mut score = job.score;
+            if job.result == JobResult::Accepted && problem.ty == ProblemType::DynamicRanking {
+                let ratio = problem.misc.dynamic_ranking_ratio.ok_or(OJError::Internal(
+                    "Missing dynamic ranking ratio.".to_string(),
+                ))?;
+                let score_list = problem.cases.iter().map(|c| c.score).collect();
+                let min_time_list = get_min_times(job.submission.contest_id, problem);
+                score += job.get_dynamic_score(ratio, &score_list, &min_time_list)?;
+            }
+            scores.push(score);
         } else {
             scores.push(0.0);
         }
     }
-    scores
+
+    Ok(scores)
 }
 
+// 用来排序的辅助结构
 struct ContestRankItem {
     user_id: u32,
     tot_score: f64,
@@ -346,6 +395,7 @@ struct ContestRankItem {
     scores: Vec<f64>,
 }
 
+// 比较两个 ContestRankItem
 fn compare_rank_item(
     a: &ContestRankItem,
     b: &ContestRankItem,
@@ -391,6 +441,7 @@ fn compare_rank_item(
     }
 }
 
+// 获取排名
 fn get_ranks(item_list: &Vec<ContestRankItem>, tie_breaker: Option<TieBreaker>) -> Vec<u32> {
     let mut ranks = Vec::new();
     let mut idx = 1;
@@ -413,18 +464,20 @@ fn get_ranks(item_list: &Vec<ContestRankItem>, tie_breaker: Option<TieBreaker>) 
     ranks
 }
 
+// 获取排名列表
 pub fn get_ranklist(
     contest_id: u32,
     scoring_rule: ScoringRule,
     tie_breaker: Option<TieBreaker>,
 ) -> Result<Vec<ContestRank>, OJError> {
-    let (user_ids, problem_ids) = if contest_id == 0 {
+    let (user_ids, problems) = if contest_id == 0 {
         let all_user_ids = user_service::get_all_user_ids()?;
-        let all_problem_ids = config::get_all_problem_ids()?;
-        (all_user_ids, all_problem_ids)
+        let all_problems = config::get_all_problems()?;
+        (all_user_ids, all_problems)
     } else {
         let contest = get_contest_by_id(contest_id)?;
-        (contest.user_ids, contest.problem_ids)
+        let problems = config::get_problem_by_ids(&contest.problem_ids)?;
+        (contest.user_ids, problems)
     };
     let contest_stat = get_contest_stat(contest_id)?;
 
@@ -433,14 +486,16 @@ pub fn get_ranklist(
         Err(_) => return Err(OJError::Internal("Failed to lock job list.".to_string())),
     };
 
-    let job_list = get_scoring_jobs(&lock, contest_id, &user_ids, &problem_ids, scoring_rule);
+    let job_list = get_scoring_jobs(&lock, contest_id, &user_ids, &problems, scoring_rule);
+
+    drop(lock);
 
     let mut item_list = Vec::new();
     for user_id in user_ids.iter() {
-        let tot_score = get_user_tot_score(&job_list, *user_id);
         let latest_submission_time = get_user_latest_submission_time(&job_list, *user_id);
         let tot_submission_count = get_user_tot_submission_count(&contest_stat, *user_id);
-        let scores = get_user_scores(&job_list, *user_id, &problem_ids);
+        let scores = get_user_scores(&job_list, *user_id, &problems)?;
+        let tot_score = scores.iter().sum();
         let item = ContestRankItem {
             user_id: *user_id,
             tot_score,

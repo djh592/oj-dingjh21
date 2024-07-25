@@ -12,6 +12,8 @@ lazy_static! {
     // 下一个 Job 的 ID
     pub static ref NEXT_JOB_ID: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
 }
+
+// 用户提交的格式
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PostJob {
     pub source_code: String,
@@ -21,6 +23,7 @@ pub struct PostJob {
     pub problem_id: u32,
 }
 
+// Job 的格式
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Job {
     pub id: u32,
@@ -33,6 +36,7 @@ pub struct Job {
     pub cases: Vec<CaseState>,
 }
 
+// 测试用例的格式
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CaseState {
     pub id: u32,
@@ -42,6 +46,7 @@ pub struct CaseState {
     pub info: String,
 }
 
+// Case 的状态
 impl CaseState {
     pub fn new(id: u32) -> Self {
         Self {
@@ -54,6 +59,7 @@ impl CaseState {
     }
 }
 
+// Job 的状态
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum JobState {
     Queueing,
@@ -62,6 +68,7 @@ pub enum JobState {
     Canceled,
 }
 
+// Job/Case 的结果
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub enum JobResult {
     Waiting,
@@ -86,6 +93,7 @@ pub enum JobResult {
     Skipped,
 }
 
+// 查询参数
 #[derive(Deserialize)]
 pub struct QueryParams {
     pub user_id: Option<u32>,
@@ -326,6 +334,14 @@ impl Job {
         // 完成数据点评测
         self.state = JobState::Finished;
         self.result = job_result;
+        if problem.ty == ProblemType::DynamicRanking {
+            let ratio = problem.misc.dynamic_ranking_ratio.ok_or(OJError::Internal(
+                "Dynamic ranking ratio not found.".to_string(),
+            ))?;
+            if job_result == JobResult::Accepted {
+                self.score *= 1.0 - ratio;
+            }
+        }
         self.updated_time = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         // 清理临时文件
@@ -334,34 +350,28 @@ impl Job {
         Ok(())
     }
 
-//    pub fn get_dynamic_ranking(&self, ratio: f64, score_list: &Vec<f64>) -> Result<Job, OJError> {
-//         let mut job = self.clone();
-//         let job_list = job_service::get_all_jobs()?;
-//         let my_contest_id = job.submission.contest_id;
-//         let my_problem_id = job.submission.problem_id;
+    // 获取动态评分
+    pub fn get_dynamic_score(
+        &self,
+        ratio: f64,
+        score_list: &Vec<f64>,
+        min_time_list: &Vec<u64>,
+    ) -> Result<f64, OJError> {
+        let mut job = self.clone();
 
-//         let mut tot_score = 0.0;
-//         for (idx, case) in job.cases.iter_mut().skip(1).enumerate() {
-//             let case_id = idx as u32 + 1;
-//             let my_time = case.time;
-//             let min_time = job_list
-//                 .iter()
-//                 .filter(|j| {
-//                     j.state == JobState::Finished
-//                         && j.result == JobResult::Accepted
-//                         && j.submission.contest_id == my_contest_id
-//                         && j.submission.problem_id == my_problem_id
-//                 })
-//                 .map(|j| j.cases[case_id as usize].time)
-//                 .max()
-//                 .unwrap_or(0);
-//             let basic_score = score_list[idx] * (1.0 - ratio);
-//             let compete_score = score_list[idx] * ratio * (min_time as f64 / my_time as f64);
-//             tot_score += basic_score + compete_score;
-//         }
+        let mut tot_score = 0.0;
+        for (idx, (case, min_time)) in job
+            .cases
+            .iter_mut()
+            .skip(1)
+            .zip(min_time_list.iter())
+            .enumerate()
+        {
+            let my_time = case.time;
+            let compete_score = score_list[idx] * ratio * (*min_time as f64 / my_time as f64);
+            tot_score += compete_score;
+        }
 
-//         job.score = tot_score;
-
-//         Ok(job)
-//     }
+        Ok(tot_score)
+    }
 }

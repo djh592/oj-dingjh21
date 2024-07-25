@@ -11,6 +11,7 @@ lazy_static! {
         Arc::new(Mutex::new(Vec::new()));
 }
 
+// 用户 post 的格式
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PostContest {
     pub id: Option<u32>,
@@ -22,6 +23,7 @@ pub struct PostContest {
     pub submission_limit: u32,
 }
 
+// 比赛的格式
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Contest {
     pub id: u32,
@@ -53,6 +55,7 @@ impl Contest {
     }
 }
 
+// 比赛统计的格式
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatItem {
     pub user_id: u32,
@@ -60,6 +63,7 @@ pub struct StatItem {
     pub submission_count: u32,
 }
 
+// 比赛统计的格式
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContestStat {
     pub contest_id: u32,
@@ -74,10 +78,12 @@ impl ContestStat {
         }
     }
 
+    // 刷新比赛统计信息
     pub fn refresh(&mut self) {
         self.items.clear();
     }
 
+    // 添加一条记录
     pub fn add_item(&mut self, user_id: u32, problem_id: u32) {
         if let Some(item) = self
             .items
@@ -102,6 +108,7 @@ impl ContestStat {
     }
 }
 
+// 排名规则
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ScoringRule {
@@ -109,6 +116,7 @@ pub enum ScoringRule {
     Highest,
 }
 
+// 排名规则
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum TieBreaker {
@@ -117,12 +125,14 @@ pub enum TieBreaker {
     SubmissionCount,
 }
 
+// 查询参数
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct QueryParams {
     pub scoring_rule: Option<ScoringRule>,
     pub tie_breaker: Option<TieBreaker>,
 }
 
+// 排名（response）
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ContestRank {
     pub user: User,

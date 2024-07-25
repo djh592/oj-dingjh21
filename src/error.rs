@@ -2,6 +2,7 @@ use actix_web::{HttpResponse, ResponseError};
 use serde::Serialize;
 use std::fmt;
 
+// 内部错误类型，可以转换为 ResponseError
 #[derive(Debug, Serialize)]
 pub enum OJError {
     InvalidArgument(String),

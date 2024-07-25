@@ -15,7 +15,7 @@ async fn post_user(body: web::Json<PostUser>) -> impl Responder {
         Err(err) => return err.error_response(),
     };
 
-    storage_service::save_storage();
+    storage_service::save_storage(); // 保存数据
     HttpResponse::Ok().json(user)
 }
 

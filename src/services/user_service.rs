@@ -1,6 +1,7 @@
 use crate::error::OJError;
 use crate::models::user::{PostUser, User, NEXT_USER_ID, USER_LIST};
 
+// 用户名 => 用户 ID
 pub fn user_name_to_id(name: &str) -> Result<Option<u32>, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,
@@ -16,7 +17,8 @@ pub fn user_name_to_id(name: &str) -> Result<Option<u32>, OJError> {
     Ok(None)
 }
 
-pub fn get_all_user_ids() -> Result<Vec<u32>, OJError>{ 
+// 获取所有用户的 ID
+pub fn get_all_user_ids() -> Result<Vec<u32>, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,
         Err(_) => return Err(OJError::Internal("Failed to lock user list.".to_string())),
@@ -25,6 +27,7 @@ pub fn get_all_user_ids() -> Result<Vec<u32>, OJError>{
     Ok(user_ids)
 }
 
+// 获取下一个用户 ID
 fn get_next_user_id() -> Result<u32, OJError> {
     let mut lock = match NEXT_USER_ID.lock() {
         Ok(lock) => lock,
@@ -41,6 +44,7 @@ fn get_next_user_id() -> Result<u32, OJError> {
     Ok(new_id)
 }
 
+// 用户名是否存在
 pub fn user_name_exists(name: &str) -> Result<bool, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,
@@ -50,6 +54,7 @@ pub fn user_name_exists(name: &str) -> Result<bool, OJError> {
     Ok(lock.iter().any(|user| user.name == name))
 }
 
+// 用户 ID 是否存在
 pub fn user_id_exists(id: u32) -> Result<bool, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,
@@ -59,6 +64,7 @@ pub fn user_id_exists(id: u32) -> Result<bool, OJError> {
     Ok(lock.iter().any(|user| user.id == id))
 }
 
+// 根据用户 ID 获取用户
 pub fn get_user_by_id(id: u32) -> Result<User, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,
@@ -104,6 +110,7 @@ pub fn post_user(post_user: &PostUser) -> Result<User, OJError> {
     }
 }
 
+// 获取用户列表
 pub fn get_user_list() -> Result<Vec<User>, OJError> {
     let lock = match USER_LIST.lock() {
         Ok(lock) => lock,

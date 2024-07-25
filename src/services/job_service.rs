@@ -9,6 +9,7 @@ use crate::error::OJError;
 use crate::models::job::{Job, JobResult, PostJob, JOB_LIST, NEXT_JOB_ID};
 use crate::utils::{compare_outputs_standard, compare_outputs_strict};
 
+// 下一个 job ID
 pub fn get_next_job_id() -> Result<u32, OJError> {
     let mut next_id = NEXT_JOB_ID
         .lock()
@@ -18,6 +19,7 @@ pub fn get_next_job_id() -> Result<u32, OJError> {
     Ok(id)
 }
 
+// 添加新的 job
 pub fn add_new_job(job: &Job) -> Result<(), OJError> {
     let mut lock = JOB_LIST
         .lock()
@@ -26,6 +28,7 @@ pub fn add_new_job(job: &Job) -> Result<(), OJError> {
     Ok(())
 }
 
+// 通过 ID 获取 job
 pub fn get_job_by_id(id: u32) -> Result<Job, OJError> {
     let lock = JOB_LIST
         .lock()
@@ -37,6 +40,7 @@ pub fn get_job_by_id(id: u32) -> Result<Job, OJError> {
     Ok(job.clone())
 }
 
+// 获取所有 job
 pub fn get_all_jobs() -> Result<Vec<Job>, OJError> {
     let lock = JOB_LIST
         .lock()
@@ -44,6 +48,7 @@ pub fn get_all_jobs() -> Result<Vec<Job>, OJError> {
     Ok(lock.clone())
 }
 
+// 获取编译器配置
 pub fn get_language_config<'a>(
     config: &'a Config,
     name: &str,
@@ -58,6 +63,7 @@ pub fn get_language_config<'a>(
         )))
 }
 
+// 获取题目
 pub fn get_problem<'a>(config: &'a Config, id: u32) -> Result<&'a Problem, OJError> {
     config
         .problems
@@ -66,10 +72,12 @@ pub fn get_problem<'a>(config: &'a Config, id: u32) -> Result<&'a Problem, OJErr
         .ok_or(OJError::NotFound(format!("Problem not found: {}", id)))
 }
 
+// 获取测试目录
 fn get_tmp_dir(post_job: &PostJob) -> PathBuf {
     PathBuf::from(format!("tmp/{}/{}", post_job.problem_id, post_job.user_id))
 }
 
+// 创建临时目录
 fn create_tmp_dir(post_job: &PostJob) -> Result<PathBuf, OJError> {
     let tmp_dir = get_tmp_dir(post_job);
     fs::create_dir_all(&tmp_dir)
@@ -77,6 +85,7 @@ fn create_tmp_dir(post_job: &PostJob) -> Result<PathBuf, OJError> {
     Ok(tmp_dir)
 }
 
+// 保存源代码
 pub fn save_code(post_job: &PostJob, language_config: &LanguageConfig) -> Result<PathBuf, OJError> {
     let tmp_dir = create_tmp_dir(post_job)?;
 
@@ -91,6 +100,7 @@ pub fn save_code(post_job: &PostJob, language_config: &LanguageConfig) -> Result
     Ok(PathBuf::from(source_path))
 }
 
+// 编译代码
 pub fn compile_code(
     source_path: &PathBuf,
     language_config: &LanguageConfig,
@@ -136,6 +146,7 @@ pub fn compile_code(
     }
 }
 
+// 获取输出文件
 pub fn get_output_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<PathBuf, OJError> {
     let tmp_dir = binary_path
         .parent()
@@ -164,6 +175,7 @@ pub fn get_output_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<Pa
     Ok(output_path)
 }
 
+// 获取特判文件
 pub fn get_spj_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<PathBuf, OJError> {
     let tmp_dir = binary_path
         .parent()
@@ -192,6 +204,7 @@ pub fn get_spj_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<PathB
     Ok(output_path)
 }
 
+// 运行代码
 fn run_code(
     binary_path: &PathBuf,
     input_path: &PathBuf,
@@ -226,6 +239,7 @@ fn run_code(
     }
 }
 
+// 评测标准输入输出
 pub fn judge_case_standard(
     case: &Case,
     binary_path: &PathBuf,
@@ -250,6 +264,7 @@ pub fn judge_case_standard(
     Ok((result, time))
 }
 
+// 评测严格输入输出
 pub fn judge_case_strict(case: &Case, binary_path: &PathBuf) -> Result<(JobResult, u64), OJError> {
     let input_path = &case.input_file;
     let output_path = get_output_file(binary_path, input_path)?;
@@ -271,6 +286,7 @@ pub fn judge_case_strict(case: &Case, binary_path: &PathBuf) -> Result<(JobResul
     Ok((result, time))
 }
 
+// 评测特判
 pub fn judge_case_special(
     case: &Case,
     binary_path: &PathBuf,
@@ -343,6 +359,7 @@ pub fn judge_case_special(
     Ok(result)
 }
 
+// 删除临时目录
 pub fn clean_tmp_dir(post_job: &PostJob) -> Result<(), OJError> {
     let tmp_dir = get_tmp_dir(post_job);
     fs::remove_dir_all(&tmp_dir)

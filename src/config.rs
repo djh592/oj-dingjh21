@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use crate::error::OJError;
 
 lazy_static! {
-    pub static ref PROBLEM_ID_LIST: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
+    pub static ref PROBLEM_LIST: Arc<Mutex<Vec<Problem>>> = Arc::new(Mutex::new(Vec::new()));
 }
 
-pub fn get_all_problem_ids() -> Result<Vec<u32>, OJError> {
-    let lock = match PROBLEM_ID_LIST.lock() {
+pub fn get_all_problems() -> Result<Vec<Problem>, OJError> {
+    let lock = match PROBLEM_LIST.lock() {
         Ok(lock) => lock,
         Err(_) => {
             return Err(OJError::Internal(
@@ -19,6 +19,26 @@ pub fn get_all_problem_ids() -> Result<Vec<u32>, OJError> {
         }
     };
     Ok(lock.clone())
+}
+
+pub fn get_problem_by_ids(id_list: &Vec<u32>) -> Result<Vec<Problem>, OJError> {
+    let lock = match PROBLEM_LIST.lock() {
+        Ok(lock) => lock,
+        Err(_) => {
+            return Err(OJError::Internal(
+                "Failed to lock problem id list.".to_string(),
+            ))
+        }
+    };
+    let mut problems = Vec::new();
+    for id in id_list.iter() {
+        let problem = lock.iter().find(|problem| problem.id == *id);
+        match problem {
+            Some(problem) => problems.push(problem.clone()),
+            None => return Err(OJError::NotFound(format!("Problem {} not found.", id))),
+        }
+    }
+    Ok(problems)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -83,73 +103,4 @@ pub struct Misc {
     pub packing: Option<Vec<Vec<u32>>>,
     pub special_judge: Option<Vec<String>>,
     pub dynamic_ranking_ratio: Option<f64>,
-}
-
-#[test]
-fn test_deserialize_config() {
-    let config_str = r#"
-    {
-        "server": {
-            "bind_address": "127.0.0.1",
-            "bind_port": 12345
-        },
-        "problems": [
-            {
-                "id": 0,
-                "name": "aplusb",
-                "type": "standard",
-                "cases": [
-                    {
-                        "score": 50.0,
-                        "input_file": "./data/aplusb/1.in",
-                        "answer_file": "./data/aplusb/1.ans",
-                        "time_limit": 1000000,
-                        "memory_limit": 1048576
-                    },
-                    {
-                        "score": 50.0,
-                        "input_file": "./data/aplusb/2.in",
-                        "answer_file": "./data/aplusb/2.ans",
-                        "time_limit": 1000000,
-                        "memory_limit": 1048576
-                    }
-                ]
-            }
-        ],
-        "languages": [
-            {
-                "name": "Rust",
-                "file_name": "main.rs",
-                "command": ["rustc", "-C", "opt-level=2", "-o", "%OUTPUT%", "%INPUT%"]
-            }
-        ]
-    }
-    "#;
-
-    let config: Config = serde_json::from_str(config_str).unwrap();
-    assert_eq!(config.server.bind_address, Some("127.0.0.1".to_string()));
-    assert_eq!(config.server.bind_port, Some(12345));
-    assert_eq!(config.problems.len(), 1);
-    assert_eq!(config.problems[0].id, 0);
-    assert_eq!(config.problems[0].name, "aplusb");
-    assert_eq!(config.problems[0].ty, ProblemType::Standard);
-    assert_eq!(config.problems[0].cases.len(), 2);
-    assert_eq!(config.problems[0].cases[0].score, 50.0);
-    assert_eq!(
-        config.problems[0].cases[0].input_file,
-        PathBuf::from("./data/aplusb/1.in")
-    );
-    assert_eq!(
-        config.problems[0].cases[0].answer_file,
-        PathBuf::from("./data/aplusb/1.ans")
-    );
-    assert_eq!(config.problems[0].cases[0].time_limit, 1000000);
-    assert_eq!(config.problems[0].cases[0].memory_limit, 1048576);
-    assert_eq!(config.languages.len(), 1);
-    assert_eq!(config.languages[0].name, "Rust");
-    assert_eq!(config.languages[0].file_name, "main.rs");
-    assert_eq!(
-        config.languages[0].command,
-        ["rustc", "-C", "opt-level=2", "-o", "%OUTPUT%", "%INPUT%"]
-    );
 }

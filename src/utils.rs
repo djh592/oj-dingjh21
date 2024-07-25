@@ -1,8 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-
-
 fn trim_trailing_whitespace(s: &str) -> String {
     s.trim_end_matches(|c: char| c.is_whitespace()).to_string()
 }
@@ -22,5 +20,3 @@ pub fn compare_outputs_strict(output_path: &PathBuf, answer_path: &PathBuf) -> b
 
     output_content == answer_content
 }
-
-

@@ -35,7 +35,7 @@ async fn post_job(post_job: web::Json<PostJob>, config: web::Data<Config>) -> im
     .await
     {
         Ok(Ok(job)) => {
-            storage_service::save_storage();
+            storage_service::save_storage(); // 保存数据
             HttpResponse::Ok().json(job)
         }
         Ok(Err(oj_error)) => oj_error.error_response(),
@@ -218,7 +218,7 @@ async fn put_job_by_id(job_id: web::Path<u32>, config: web::Data<Config>) -> imp
     .await
     {
         Ok(Ok(job)) =>{ 
-            storage_service::save_storage();
+            storage_service::save_storage(); // 保存数据
             HttpResponse::Ok().json(job)
         },
         Ok(Err(oj_error)) => oj_error.error_response(),
@@ -247,7 +247,7 @@ async fn delete_job_by_id(job_id: web::Path<u32>) -> impl Responder {
             if job.state == JobState::Queueing {
                 lock.remove(index);
                 drop(lock);
-                storage_service::save_storage();
+                storage_service::save_storage(); // 保存数据
                 HttpResponse::Ok().finish()
             } else {
                 OJError::InvalidState(format!("Job {} not queueing.", job_id)).error_response()

@@ -47,8 +47,6 @@ pub async fn get_ranklist(
     query: web::Query<QueryParams>,
     contest_id: web::Path<u32>,
 ) -> impl Responder {
-    println!("query: {:?}", query);
-
     let scoring_rule = query.scoring_rule.unwrap_or(ScoringRule::Latest);
 
     let tie_breaker = query.tie_breaker;

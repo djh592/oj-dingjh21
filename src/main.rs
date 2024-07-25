@@ -10,7 +10,7 @@ use crate::services::contest_service;
 use crate::services::storage_service;
 use actix_web::{get, middleware::Logger, post, web, App, HttpServer, Responder};
 use clap::Parser;
-use config::{Config, PROBLEM_ID_LIST};
+use config::Config;
 use env_logger;
 use log;
 use serde_json;
@@ -52,11 +52,11 @@ async fn main() -> std::io::Result<()> {
     }
     
     // 初始化问题列表
-    let mut problem_id_list = PROBLEM_ID_LIST.lock().unwrap();
+    let mut problem_list = config::PROBLEM_LIST.lock().unwrap();
     for problem in config.problems.iter() {
-        problem_id_list.push(problem.id);
+        problem_list.push(problem.clone());
     }
-    drop(problem_id_list);
+    drop(problem_list);
 
     // 添加比赛 0 的统计信息
     contest_service::add_new_contest_stat(0).unwrap();

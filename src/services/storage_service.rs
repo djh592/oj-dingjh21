@@ -8,6 +8,7 @@ use crate::models::{
     user::{User, NEXT_USER_ID, USER_LIST},
 };
 
+// 建立 tmp 目录：用来存放临时文件
 pub fn create_tmp_dir() {
     let tmp_dir = PathBuf::from("tmp");
     if !tmp_dir.exists() {
@@ -15,6 +16,7 @@ pub fn create_tmp_dir() {
     }
 }
 
+// 存储的数据结构：所有全局状态的集合
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Storage {
     pub user_list: Vec<User>,
@@ -26,16 +28,19 @@ pub struct Storage {
     pub contest_stat_list: Vec<ContestStat>,
 }
 
+// 获取存储文件的路径
 fn get_storage_path() -> PathBuf {
     let file_path = "tmp/storage.json";
     PathBuf::from(file_path)
 }
 
+// 判断存储文件是否存在
 pub fn storage_file_exists() -> bool {
     let storage_path = get_storage_path();
     storage_path.exists()
 }
 
+// 创建存储文件
 pub fn crate_storage_file() {
     let storage_path = get_storage_path();
     let storage = Storage {
@@ -55,11 +60,13 @@ pub fn crate_storage_file() {
     save_storage();
 }
 
+// 删除存储文件
 pub fn delete_storage_file() {
     let storage_path = get_storage_path();
     fs::remove_file(&storage_path).expect("Failed to delete storage file");
 }
 
+// 加载存储文件到全局状态
 pub fn load_storage() {
     let storage_path = get_storage_path();
     let storage_content = fs::read_to_string(&storage_path).expect("Failed to read storage file");
@@ -75,6 +82,7 @@ pub fn load_storage() {
     *CONTEST_STAT_LIST.lock().unwrap() = storage.contest_stat_list;
 }
 
+// 保存全局状态到存储文件
 pub fn save_storage() {
     let storage = Storage {
         user_list: USER_LIST.lock().unwrap().clone(),
