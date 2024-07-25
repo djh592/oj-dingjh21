@@ -74,8 +74,15 @@ pub struct Problem {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: ProblemType,
-    pub misc: Option<serde_json::Value>,
+    pub misc: Misc,
     pub cases: Vec<Case>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Misc {
+    pub packing: Option<Vec<Vec<u32>>>,
+    pub special_judge: Option<Vec<String>>,
+    pub dynamic_ranking_ratio: Option<f64>,
 }
 
 #[test]
@@ -145,5 +152,4 @@ fn test_deserialize_config() {
         config.languages[0].command,
         ["rustc", "-C", "opt-level=2", "-o", "%OUTPUT%", "%INPUT%"]
     );
-    assert!(config.problems[0].misc.is_none());
 }

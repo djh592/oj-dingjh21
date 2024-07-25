@@ -2,6 +2,7 @@ use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
+use crate::config::ProblemType;
 use crate::services::{contest_service, user_service};
 use crate::{config::Config, error::OJError, services::job_service};
 
@@ -218,22 +219,114 @@ impl Job {
         };
 
         // 开始数据点评测
-        let mode = problem.ty;
         let mut job_result = JobResult::Accepted;
-        for (case, case_state) in problem.cases.iter().zip(self.cases.iter_mut().skip(1)) {
-            case_state.result = JobResult::Running;
-            let (result, time) = job_service::test_case(case, &binary_path, mode)?;
-            case_state.result = result;
-            if result == JobResult::Accepted {
-                self.score += case.score;
-            } else {
-                if job_result == JobResult::Accepted {
-                    job_result = result;
+        if let Some(packing_list) = &problem.misc.packing {
+            // 打包测试
+            for packet in packing_list.iter() {
+                let mut skip = false;
+                for case_id in packet.iter() {
+                    let case = problem
+                        .cases
+                        .get(*case_id as usize - 1)
+                        .ok_or(OJError::Internal(format!("Case {} not found.", case_id)))?;
+                    let case_state =
+                        self.cases
+                            .get_mut(*case_id as usize)
+                            .ok_or(OJError::Internal(format!(
+                                "Case state {} not found.",
+                                case_id
+                            )))?;
+                    if skip {
+                        case_state.result = JobResult::Skipped;
+                        case_state.time = 0;
+                        case_state.memory = 0;
+                    } else {
+                        case_state.result = JobResult::Running;
+                        let (result, time) = match problem.ty {
+                            ProblemType::Standard => {
+                                job_service::judge_case_standard(&case, &binary_path)?
+                            }
+
+                            ProblemType::Strict => {
+                                job_service::judge_case_strict(&case, &binary_path)?
+                            }
+                            ProblemType::Spj => {
+                                if let Some(spj_cmd) = problem.misc.special_judge.as_ref() {
+                                    let res = job_service::judge_case_special(
+                                        &case,
+                                        &binary_path,
+                                        spj_cmd,
+                                    )?;
+                                    if let Some(info) = res.2 {
+                                        case_state.info = info;
+                                    }
+                                    (res.0, res.1)
+                                } else {
+                                    return Err(OJError::Internal(
+                                        "Special judge not found.".to_string(),
+                                    ));
+                                }
+                            }
+                            _ => {
+                                return Err(OJError::Internal(format!(
+                                    "Unsupported problem type: {:?}",
+                                    problem.ty
+                                )));
+                            }
+                        };
+                        case_state.result = result;
+                        if result == JobResult::Accepted {
+                            self.score += problem.cases[*case_id as usize].score;
+                        } else {
+                            skip = true;
+                            if job_result == JobResult::Accepted {
+                                job_result = result;
+                            }
+                        }
+                        case_state.time = time;
+                    }
+                    self.updated_time =
+                        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
                 }
             }
-            case_state.time = time;
-            self.updated_time =
-                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        } else {
+            // 顺序测试
+            for (case, case_state) in problem.cases.iter().zip(self.cases.iter_mut().skip(1)) {
+                case_state.result = JobResult::Running;
+                let (result, time) = match problem.ty {
+                    ProblemType::Standard => job_service::judge_case_standard(&case, &binary_path)?,
+                    ProblemType::Strict => job_service::judge_case_strict(&case, &binary_path)?,
+                    ProblemType::Spj => {
+                        if let Some(spj_cmd) = problem.misc.special_judge.as_ref() {
+                            let res =
+                                job_service::judge_case_special(&case, &binary_path, spj_cmd)?;
+                            if let Some(info) = res.2 {
+                                case_state.info = info;
+                            }
+                            (res.0, res.1)
+                        } else {
+                            return Err(OJError::Internal("Special judge not found.".to_string()));
+                        }
+                    }
+                    _ => {
+                        return Err(OJError::Internal(format!(
+                            "Unsupported problem type: {:?}",
+                            problem.ty
+                        )));
+                    }
+                };
+                case_state.result = result;
+                if result == JobResult::Accepted {
+                    self.score += case.score;
+                } else {
+                    if job_result == JobResult::Accepted {
+                        job_result = result;
+                    }
+                }
+                case_state.time = time;
+                self.updated_time =
+                    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            }
         }
 
         // 完成数据点评测

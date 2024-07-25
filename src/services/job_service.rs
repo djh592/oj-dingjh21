@@ -4,10 +4,10 @@ use std::time::Duration;
 use std::{fs, time};
 use wait_timeout::ChildExt;
 
-use crate::config::{Case, Config, LanguageConfig, Problem, ProblemType};
+use crate::config::{Case, Config, LanguageConfig, Problem};
 use crate::error::OJError;
 use crate::models::job::{JobResult, PostJob};
-use crate::utils::compare_outputs;
+use crate::utils::{compare_outputs_standard, compare_outputs_strict};
 
 pub fn get_language_config<'a>(
     config: &'a Config,
@@ -91,10 +91,7 @@ pub fn compile_code(
     let status = Command::new(&compile_cmd[0])
         .args(&compile_cmd[1..])
         .status()
-        .map_err(|err| OJError::External(format!(
-            "Failed to execute command: {}",
-            err
-        )))?;
+        .map_err(|err| OJError::External(format!("Failed to execute command: {}", err)))?;
 
     if status.success() {
         Ok(Ok(binary_path))
@@ -128,6 +125,34 @@ pub fn get_output_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<Pa
     let output_path = PathBuf::from(format!("{}/{}", tmp_dir, output_file_name));
     fs::File::create(&output_path)
         .map_err(|err| OJError::Internal(format!("Failed to create output file: {}", err)))?;
+
+    Ok(output_path)
+}
+
+pub fn get_spj_file(binary_path: &PathBuf, input_path: &PathBuf) -> Result<PathBuf, OJError> {
+    let tmp_dir = binary_path
+        .parent()
+        .ok_or(OJError::Internal(format!(
+            "Failed to get parent directory: {}",
+            binary_path.to_string_lossy()
+        )))?
+        .to_string_lossy()
+        .to_string();
+
+    let spj_file_name = format!(
+        "{}.spj",
+        input_path
+            .file_stem()
+            .ok_or(OJError::Internal(format!(
+                "Failed to get file stem: {}",
+                input_path.to_string_lossy()
+            )))?
+            .to_string_lossy()
+            .to_string()
+    );
+    let output_path = PathBuf::from(format!("{}/{}", tmp_dir, spj_file_name));
+    fs::File::create(&output_path)
+        .map_err(|err| OJError::Internal(format!("Failed to create spj file: {}", err)))?;
 
     Ok(output_path)
 }
@@ -166,10 +191,9 @@ fn run_code(
     }
 }
 
-pub fn test_case(
+pub fn judge_case_standard(
     case: &Case,
     binary_path: &PathBuf,
-    mode: ProblemType,
 ) -> Result<(JobResult, u64), OJError> {
     let input_path = &case.input_file;
     let output_path = get_output_file(binary_path, input_path)?;
@@ -179,7 +203,7 @@ pub fn test_case(
     let time = start.elapsed().as_micros() as u64;
     let result = match output {
         Ok(output_path) => {
-            if compare_outputs(&output_path, &case.answer_file, mode) {
+            if compare_outputs_standard(&output_path, &case.answer_file) {
                 JobResult::Accepted
             } else {
                 JobResult::WrongAnswer
@@ -189,6 +213,99 @@ pub fn test_case(
     };
 
     Ok((result, time))
+}
+
+pub fn judge_case_strict(case: &Case, binary_path: &PathBuf) -> Result<(JobResult, u64), OJError> {
+    let input_path = &case.input_file;
+    let output_path = get_output_file(binary_path, input_path)?;
+
+    let start = time::Instant::now();
+    let output = run_code(binary_path, input_path, &output_path, case.time_limit);
+    let time = start.elapsed().as_micros() as u64;
+    let result = match output {
+        Ok(output_path) => {
+            if compare_outputs_strict(&output_path, &case.answer_file) {
+                JobResult::Accepted
+            } else {
+                JobResult::WrongAnswer
+            }
+        }
+        Err(err) => err,
+    };
+
+    Ok((result, time))
+}
+
+pub fn judge_case_special(
+    case: &Case,
+    binary_path: &PathBuf,
+    special_judge: &Vec<String>,
+) -> Result<(JobResult, u64, Option<String>), OJError> {
+    let input_path = &case.input_file;
+    let output_path = get_output_file(binary_path, input_path)?;
+
+    let start = time::Instant::now();
+    let output = run_code(binary_path, input_path, &output_path, case.time_limit);
+    let time = start.elapsed().as_micros() as u64;
+    let result = match output {
+        Ok(output_path) => {
+            let cmd = special_judge
+                .iter()
+                .map(|cmd| match cmd.as_str() {
+                    "%OUTPUT%" => output_path.to_string_lossy().to_string(),
+                    "%ANSWER%" => case.answer_file.to_string_lossy().to_string(),
+                    _ => cmd.to_string(),
+                })
+                .collect::<Vec<String>>();
+
+            let spj_file = get_spj_file(binary_path, input_path)?;
+            let spj_output = fs::File::create(&spj_file)
+                .map_err(|_| OJError::Internal("Failed to create spj output file.".to_string()))?;
+
+            let status = Command::new(&cmd[0])
+                .args(&cmd[1..])
+                .stdout(Stdio::from(spj_output))
+                .stderr(Stdio::null())
+                .status();
+
+            match status {
+                Ok(status) => {
+                    if status.success() {
+                        let spj_output = fs::read_to_string(&spj_file).map_err(|_| {
+                            OJError::Internal("Failed to read spj output file.".to_string())
+                        })?;
+                        // 第一行表示评测结果（与 API 中 result 定义一致），仅有 Accepted 能得到分数；第二行表示要告知用户的其他信息，需要在评测任务中每个数据点的 info 字段中返回。
+                        // 注意处理空格和换行符
+                        let mut lines = spj_output.lines();
+                        let result = match lines.next() {
+                            Some("Accepted") => JobResult::Accepted,
+                            Some("Wrong Answer") => JobResult::WrongAnswer,
+                            Some("Runtime Error") => JobResult::RuntimeError,
+                            Some("Time Limit Exceeded") => JobResult::TimeLimitExceeded,
+                            Some("Memory Limit Exceeded") => JobResult::MemoryLimitExceeded,
+                            Some("System Error") => JobResult::SystemError,
+                            Some("SPJ Error") => JobResult::SPJError,
+                            Some("Skipped") => JobResult::Skipped,
+                            _ => JobResult::SystemError,
+                        };
+                        let info = lines.next().map(|s| s.to_string());
+                        (result, time, info)
+                    } else {
+                        (JobResult::SPJError, time, None)
+                    }
+                }
+                Err(_) => {
+                    return Err(OJError::Internal(format!(
+                        "Failed to execute command: {:?}",
+                        cmd
+                    )))
+                }
+            }
+        }
+        Err(err) => (err, time, None),
+    };
+
+    Ok(result)
 }
 
 pub fn clean_tmp_dir(post_job: &PostJob) -> Result<(), OJError> {
