@@ -25,7 +25,5 @@ async fn get_users() -> impl Responder {
         Ok(user_list) => user_list,
         Err(err) => return err.error_response(),
     };
-
-    storage_service::save_storage();
     HttpResponse::Ok().json(user_list)
 }
