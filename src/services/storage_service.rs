@@ -8,6 +8,13 @@ use crate::models::{
     user::{User, NEXT_USER_ID, USER_LIST},
 };
 
+pub fn create_tmp_dir() {
+    let tmp_dir = PathBuf::from("tmp");
+    if !tmp_dir.exists() {
+        fs::create_dir(&tmp_dir).expect("Failed to create tmp directory");
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Storage {
     pub user_list: Vec<User>,

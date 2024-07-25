@@ -40,6 +40,7 @@ async fn main() -> std::io::Result<()> {
     let bind_address = config.server.bind_address();
 
     // 处理存储
+    storage_service::create_tmp_dir();
     if storage_service::storage_file_exists() {
         if cli.flush_data {
             storage_service::delete_storage_file();
