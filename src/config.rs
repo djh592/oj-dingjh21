@@ -1,5 +1,25 @@
+use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use crate::error::OJError;
+
+lazy_static! {
+    pub static ref PROBLEM_ID_LIST: Arc<Mutex<Vec<u32>>> = Arc::new(Mutex::new(Vec::new()));
+}
+
+pub fn get_all_problem_ids() -> Result<Vec<u32>, OJError> {
+    let lock = match PROBLEM_ID_LIST.lock() {
+        Ok(lock) => lock,
+        Err(_) => {
+            return Err(OJError::Internal(
+                "Failed to lock problem id list.".to_string(),
+            ))
+        }
+    };
+    Ok(lock.clone())
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]

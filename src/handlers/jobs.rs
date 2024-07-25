@@ -1,18 +1,9 @@
 use actix_web::{delete, get, post, put, web, HttpResponse, Responder, ResponseError};
-use lazy_static::lazy_static;
-use serde::Deserialize;
-use std::sync::{Arc, Mutex};
 
 use crate::config::Config;
 use crate::error::OJError;
-use crate::models::job::{Job, JobResult, JobState, PostJob};
-
-lazy_static! {
-    // 用于存储所有的 Job
-    static ref JOB_LIST: Arc<Mutex<Vec<Job>>> = Arc::new(Mutex::new(Vec::new()));
-    // 下一个 Job 的 ID
-    static ref NEXT_JOB_ID: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
-}
+use crate::models::job::{Job, JobResult, JobState, PostJob, QueryParams, JOB_LIST, NEXT_JOB_ID};
+use crate::services::user_service;
 
 pub fn init(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -56,19 +47,6 @@ async fn post_job(post_job: web::Json<PostJob>, config: web::Data<Config>) -> im
     HttpResponse::Ok().json(job)
 }
 
-#[derive(Deserialize)]
-struct QueryParams {
-    user_id: Option<u32>,
-    user_name: Option<String>,
-    contest_id: Option<u32>,
-    problem_id: Option<u32>,
-    language: Option<String>,
-    from: Option<String>,
-    to: Option<String>,
-    state: Option<String>,
-    result: Option<String>,
-}
-
 #[get("")]
 async fn get_jobs(query: web::Query<QueryParams>) -> impl Responder {
     let lock = match JOB_LIST.lock() {
@@ -87,8 +65,15 @@ async fn get_jobs(query: web::Query<QueryParams>) -> impl Responder {
 
     // 筛选 user_name
     if let Some(user_name) = &query.user_name {
-        // 没实现 user_name，先不查
-        println!("query user_name: {}", user_name);
+        let user_id = match user_service::user_name_to_id(user_name) {
+            Ok(Some(user_id)) => user_id,
+            Ok(None) => {
+                return OJError::NotFound(format!("User {} not found.", user_name)).error_response()
+            }
+            Err(err) => return err.error_response(),
+        };
+
+        job_list.retain(|job| job.submission.user_id == user_id);
     }
 
     // 筛选 contest_id

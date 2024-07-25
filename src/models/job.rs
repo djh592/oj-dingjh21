@@ -1,8 +1,16 @@
+use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex};
 
+use crate::services::{contest_service, user_service};
 use crate::{config::Config, error::OJError, services::job_service};
 
-
+lazy_static! {
+    // 用于存储所有的 Job
+    pub static ref JOB_LIST: Arc<Mutex<Vec<Job>>> = Arc::new(Mutex::new(Vec::new()));
+    // 下一个 Job 的 ID
+    pub static ref NEXT_JOB_ID: Arc<Mutex<u32>> = Arc::new(Mutex::new(0));
+}
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PostJob {
     pub source_code: String,
@@ -77,6 +85,19 @@ pub enum JobResult {
     Skipped,
 }
 
+#[derive(Deserialize)]
+pub struct QueryParams {
+    pub user_id: Option<u32>,
+    pub user_name: Option<String>,
+    pub contest_id: Option<u32>,
+    pub problem_id: Option<u32>,
+    pub language: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub state: Option<String>,
+    pub result: Option<String>,
+}
+
 impl Job {
     pub fn new(submission: &PostJob) -> Self {
         Self {
@@ -104,6 +125,62 @@ impl Job {
         let language_config = job_service::get_language_config(&config, &self.submission.language)?;
         // 获取题目配置
         let problem = job_service::get_problem(&config, self.submission.problem_id)?;
+        // 查看用户 id 是否合法
+        if !user_service::user_id_exists(self.submission.user_id)? {
+            return Err(OJError::NotFound(format!(
+                "User {} not found.",
+                self.submission.user_id
+            )));
+        }
+        // 查看比赛 id 是否合法
+        if self.submission.contest_id != 0 {
+            let contest = contest_service::get_contest_by_id(self.submission.contest_id)?;
+            // 判断用户是否在比赛中
+            if !contest.user_ids.contains(&self.submission.user_id) {
+                return Err(OJError::InvalidArgument(format!(
+                    "User {} is not in contest {}.",
+                    self.submission.user_id, self.submission.contest_id
+                )));
+            }
+            // 判断题目是否在比赛中
+            if !contest.problem_ids.contains(&self.submission.problem_id) {
+                return Err(OJError::InvalidArgument(format!(
+                    "Problem {} is not in contest {}.",
+                    self.submission.problem_id, self.submission.contest_id
+                )));
+            }
+            // 判断比赛是否已经开始
+            if !contest.is_started() {
+                return Err(OJError::InvalidArgument(format!(
+                    "Contest {} has not started yet.",
+                    self.submission.contest_id
+                )));
+            }
+            // 判断比赛是否已经结束
+            if contest.is_ended() {
+                return Err(OJError::InvalidArgument(format!(
+                    "Contest {} has already ended.",
+                    self.submission.contest_id
+                )));
+            }
+            // 判断用户是否超过提交次数限制
+            let contest_stat = contest_service::get_contest_stat(self.submission.contest_id)?;
+            let submission_count = contest_stat
+                .get_submission_count(self.submission.user_id, self.submission.problem_id);
+            if submission_count >= contest.submission_limit {
+                return Err(OJError::RateLimit(format!(
+                    "User {} has reached the submission limit of problem {} in contest {}.",
+                    self.submission.user_id, problem.id, self.submission.contest_id,
+                )));
+            }
+        }
+
+        // 如果比赛和提交都合法，那么就将提交次数加一
+        contest_service::add_submission_to_contest_stat(
+            self.submission.contest_id,
+            self.submission.user_id,
+            self.submission.problem_id,
+        )?;
 
         // 重置任务状态
         self.refesh();

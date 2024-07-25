@@ -6,9 +6,10 @@ mod models;
 mod services;
 mod utils;
 
+use crate::services::contest_service;
 use actix_web::{get, middleware::Logger, post, web, App, HttpServer, Responder};
 use clap::Parser;
-use config::Config;
+use config::{Config, PROBLEM_ID_LIST};
 use env_logger;
 use log;
 use serde_json;
@@ -36,6 +37,16 @@ async fn main() -> std::io::Result<()> {
     let config_str = std::fs::read_to_string(cli.config).unwrap();
     let config: Config = serde_json::from_str(&config_str).unwrap();
     let bind_address = config.server.bind_address();
+
+    // 初始化问题列表
+    let mut problem_id_list = PROBLEM_ID_LIST.lock().unwrap();
+    for problem in config.problems.iter() {
+        problem_id_list.push(problem.id);
+    }
+    drop(problem_id_list);
+
+    // 添加比赛 0 的统计信息
+    contest_service::add_new_contest_stat(0).unwrap();
 
     HttpServer::new(move || {
         App::new()
