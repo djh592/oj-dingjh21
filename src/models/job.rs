@@ -267,16 +267,13 @@ impl Job {
                                     ));
                                 }
                             }
-                            _ => {
-                                return Err(OJError::Internal(format!(
-                                    "Unsupported problem type: {:?}",
-                                    problem.ty
-                                )));
+                            ProblemType::DynamicRanking => {
+                                job_service::judge_case_standard(&case, &binary_path)?
                             }
                         };
                         case_state.result = result;
                         if result == JobResult::Accepted {
-                            self.score += problem.cases[*case_id as usize].score;
+                            self.score += case.score;
                         } else {
                             skip = true;
                             if job_result == JobResult::Accepted {
@@ -308,11 +305,8 @@ impl Job {
                             return Err(OJError::Internal("Special judge not found.".to_string()));
                         }
                     }
-                    _ => {
-                        return Err(OJError::Internal(format!(
-                            "Unsupported problem type: {:?}",
-                            problem.ty
-                        )));
+                    ProblemType::DynamicRanking => {
+                        job_service::judge_case_standard(&case, &binary_path)?
                     }
                 };
                 case_state.result = result;
@@ -339,4 +333,35 @@ impl Job {
 
         Ok(())
     }
+
+//    pub fn get_dynamic_ranking(&self, ratio: f64, score_list: &Vec<f64>) -> Result<Job, OJError> {
+//         let mut job = self.clone();
+//         let job_list = job_service::get_all_jobs()?;
+//         let my_contest_id = job.submission.contest_id;
+//         let my_problem_id = job.submission.problem_id;
+
+//         let mut tot_score = 0.0;
+//         for (idx, case) in job.cases.iter_mut().skip(1).enumerate() {
+//             let case_id = idx as u32 + 1;
+//             let my_time = case.time;
+//             let min_time = job_list
+//                 .iter()
+//                 .filter(|j| {
+//                     j.state == JobState::Finished
+//                         && j.result == JobResult::Accepted
+//                         && j.submission.contest_id == my_contest_id
+//                         && j.submission.problem_id == my_problem_id
+//                 })
+//                 .map(|j| j.cases[case_id as usize].time)
+//                 .max()
+//                 .unwrap_or(0);
+//             let basic_score = score_list[idx] * (1.0 - ratio);
+//             let compete_score = score_list[idx] * ratio * (min_time as f64 / my_time as f64);
+//             tot_score += basic_score + compete_score;
+//         }
+
+//         job.score = tot_score;
+
+//         Ok(job)
+//     }
 }

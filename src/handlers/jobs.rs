@@ -4,7 +4,7 @@ use tokio::task;
 use crate::config::Config;
 use crate::error::OJError;
 use crate::models::job::{Job, JobResult, JobState, PostJob, QueryParams, JOB_LIST};
-use crate::services::{job_service, user_service};
+use crate::services::{job_service, storage_service, user_service};
 
 pub fn init(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -21,20 +21,23 @@ pub fn init(cfg: &mut web::ServiceConfig) {
 async fn post_job(post_job: web::Json<PostJob>, config: web::Data<Config>) -> impl Responder {
     match task::spawn_blocking(move || {
         let mut job = Job::new(&post_job);
-        if let Err(oj_error) = job.judge(&config) {
-            return Err(oj_error);
-        }
-
         let next_id = job_service::get_next_job_id()?;
         job.id = next_id;
 
+        if let Err(oj_error) = job.judge(&config) {
+            return Err(oj_error);
+        }
+        
         job_service::add_new_job(&job)?;
 
         Ok(job)
     })
     .await
     {
-        Ok(Ok(job)) => HttpResponse::Ok().json(job),
+        Ok(Ok(job)) => {
+            storage_service::save_storage();
+            HttpResponse::Ok().json(job)
+        }
         Ok(Err(oj_error)) => oj_error.error_response(),
         Err(err) => {
             OJError::Internal(format!("Failed to spawn blocking task: {}", err)).error_response()
@@ -214,7 +217,10 @@ async fn put_job_by_id(job_id: web::Path<u32>, config: web::Data<Config>) -> imp
     })
     .await
     {
-        Ok(Ok(job)) => HttpResponse::Ok().json(job),
+        Ok(Ok(job)) => {
+            storage_service::save_storage();
+            HttpResponse::Ok().json(job)
+        }
         Ok(Err(oj_error)) => oj_error.error_response(),
         Err(err) => {
             OJError::Internal(format!("Failed to spawn blocking task: {}", err)).error_response()
@@ -240,6 +246,7 @@ async fn delete_job_by_id(job_id: web::Path<u32>) -> impl Responder {
             let job = lock.get(index).unwrap();
             if job.state == JobState::Queueing {
                 lock.remove(index);
+                storage_service::save_storage();
                 HttpResponse::Ok().finish()
             } else {
                 OJError::InvalidState(format!("Job {} not queueing.", job_id)).error_response()

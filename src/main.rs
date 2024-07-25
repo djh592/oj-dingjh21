@@ -7,6 +7,7 @@ mod services;
 mod utils;
 
 use crate::services::contest_service;
+use crate::services::storage_service;
 use actix_web::{get, middleware::Logger, post, web, App, HttpServer, Responder};
 use clap::Parser;
 use config::{Config, PROBLEM_ID_LIST};
@@ -38,6 +39,17 @@ async fn main() -> std::io::Result<()> {
     let config: Config = serde_json::from_str(&config_str).unwrap();
     let bind_address = config.server.bind_address();
 
+    // 处理存储
+    if storage_service::storage_file_exists() {
+        if cli.flush_data {
+            storage_service::delete_storage_file();
+            storage_service::crate_storage_file();
+        }
+        storage_service::load_storage();
+    } else {
+        storage_service::crate_storage_file();
+    }
+    
     // 初始化问题列表
     let mut problem_id_list = PROBLEM_ID_LIST.lock().unwrap();
     for problem in config.problems.iter() {

@@ -53,14 +53,14 @@ impl Contest {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatItem {
     pub user_id: u32,
     pub problem_id: u32,
     pub submission_count: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContestStat {
     pub contest_id: u32,
     pub items: Vec<StatItem>,
